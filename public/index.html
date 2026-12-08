@@ -193,7 +193,7 @@ function descargar(todo){const sel=secciones.map((s,i)=>({...s,filas:todo?s.fila
  else{if(!window.jspdf)return alert('No cargó la librería de PDF, revisa tu internet');
   const doc=new jspdf.jsPDF({orientation:'landscape'});let y=15;
   sel.forEach(s=>{if(y>180){doc.addPage();y=15}doc.setFontSize(13);doc.text(s.nombre,14,y);
-   doc.autoTable({startY:y+4,head:[s.cols],body:cuerpo(s).map(r=>r.map(v=>typeof v==='number'?$$(v):v)),didParseCell:c=>{if(s.filas.length>1&&c.section==='body'&&c.row.index===s.filas.length)c.cell.styles.fontStyle='bold'},styles:{fontSize:9},headStyles:{fillColor:[15,23,42]}});y=doc.lastAutoTable.finalY+12});
+   doc.autoTable({startY:y+4,head:[s.cols],body:cuerpo(s).map(r=>r.map(v=>typeof v==='number'?$$(v):v)),didParseCell:c=>{if(c.column.index===s.cols.length-1)c.cell.styles.halign='right';if(s.filas.length>1&&c.section==='body'&&c.row.index===s.filas.length)Object.assign(c.cell.styles,{fontStyle:'bold',fillColor:[30,41,59],textColor:[255,255,255]});if(c.column.index===s.cols.length-1)c.cell.styles.halign='right'},theme:'grid',styles:{fontSize:10,cellPadding:3,textColor:[0,0,0],lineColor:[71,85,105],lineWidth:.3},headStyles:{fillColor:[2,6,23],textColor:[255,255,255]}});y=doc.lastAutoTable.finalY+12});
   doc.save(nombre+'.pdf')}
  $('#mdl').classList.remove('on')}
 document.querySelectorAll('[data-dl]').forEach(b=>b.onclick=()=>abrirDescarga(b.dataset.dl));
