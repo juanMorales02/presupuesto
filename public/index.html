@@ -47,10 +47,15 @@ td input,td select{padding:7px 8px;min-width:100px}#v-deudas td [name],#v-bancos
 .sp{display:none}.mes{margin-left:auto}.mes span{min-width:110px}main{margin:14px auto;padding:0 10px;gap:14px}.pad{padding:16px}.big{font-size:36px}
 .barw{min-width:0;max-width:none;width:100%}.kpis{grid-template-columns:1fr 1fr}.kpi b{font-size:18px}.hd{padding:12px 16px}form{padding:16px}
 input,select{font-size:16px}th,td{padding:10px 14px}.ft{padding:12px 16px}.hist td{padding:8px 14px}}
+.dl{display:flex;gap:6px}.dl .btn{background:var(--b)}
+#mdl .win{width:min(620px,94vw);display:flex;flex-direction:column}.lista{overflow:auto;max-height:60vh;padding:8px 24px}
+.lista label{display:flex;gap:10px;align-items:center;font-weight:400;padding:7px 0;border-bottom:1px solid var(--bd)}.lista input{width:auto;flex:none}.lista label.sec{font-weight:700;margin-top:10px}
+#mdl .row{padding:16px 24px;flex-wrap:wrap}
 footer{text-align:center;color:var(--t);padding:20px}
 </style></head><body>
 <header><div class="logo">$</div><div class="brand"><small>FINANZAS PERSONALES</small><b>PRESUPUESTO MENSUAL</b></div>
 <nav><a data-v="resumen" class="on">Resumen</a><a data-v="movs">Movimientos</a><a data-v="deudas">Deudas</a><a data-v="bancos">Bancos</a></nav><div class="sp"></div>
+<div class="dl"><button class="btn s" data-dl="pdf">⬇ PDF</button><button class="btn s" data-dl="excel">⬇ Excel</button></div>
 <div class="mes"><button id="ant">‹</button><span id="mesl"></span><button id="sig">›</button></div></header>
 <div id="err"></div>
 <main>
@@ -92,6 +97,11 @@ footer{text-align:center;color:var(--t);padding:20px}
 <label>Monto total<input class="m" name="monto" inputmode="numeric" required></label><label>Fecha en que la adquirí<input type="date" name="fecha" required></label>
 <label>Fecha límite <em>(opcional)</em><input type="date" name="fechaLimite"></label>
 <div class="row"><button type="button" class="btn g" id="cb2">Cancelar</button><button class="btn">Guardar</button></div></form></div></div>
+<div class="mb" id="mdl"><div class="win"><div class="hd"><h2 id="dlt">DESCARGAR</h2><small>Marca las filas que quieras</small></div><div class="lista" id="lista"></div>
+<div class="row"><button class="btn g" data-x>Cancelar</button><button class="btn" id="dsel">Descargar seleccionados</button><button class="btn" id="dall">Descargar todo</button></div></div></div>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@3.0.3/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@5.0.2/dist/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <datalist id="cuentas"><option value="Nequi"><option value="Daviplata"><option value="Ahorros"><option value="Corriente"><option value="Efectivo"></datalist>
 <script>
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -157,5 +167,32 @@ function pinta(){const {r,m,d}=D;const tB=d.filter(x=>x.categoria==='Banco').red
  $('#td').innerHTML=dp.map(x=>filaDeuda(x,false)).join('')||'<tr><td colspan=11 class="empty">Sin deudas registradas</td></tr>';
  $('#cd').textContent=dp.length+' compromiso(s) · Total: '+$$(total(dp));$('#rd').innerHTML='Resta: <b style="color:var(--r)">'+$$(falta(dp))+'</b>'}
 async function cargar(){try{$('#err').textContent='';const [r,m,d]=await Promise.all([api('/api/resumen?mes='+mes),api('/api/movimientos?mes='+mes),api('/api/deudas')]);D={r,m,d};pinta()}catch(x){$('#err').textContent=x.message}}
+// ---- Descargas ----
+let formato='pdf',secciones=[];
+function armar(movs,deudas){const abonado=x=>(x.abonos||[]).reduce((a,y)=>a+y.monto,0);
+ const deuda=banco=>({nombre:banco?'Bancos':'Deudas',
+  cols:[banco?'Banco':'Acreedor','Concepto',...(banco?[]:['Tipo']),'Cuenta','N° cuenta','Deuda','Abonado','Falta','Adquirida','Límite'],
+  filas:deudas.filter(x=>(x.categoria==='Banco')===banco).map(x=>({texto:`${x.acreedor} · ${x.concepto||'—'} · ${$$(x.monto)}`,
+   datos:[x.acreedor,x.concepto||'',...(banco?[]:[x.tipo]),x.tipoCuenta||'',x.numeroCuenta||'',x.monto,abonado(x),x.monto-abonado(x),x.fecha,x.fechaLimite||'']}))});
+ return [{nombre:'Movimientos',cols:['Fecha','Descripción','Tipo','Monto'],filas:movs.map(x=>({texto:`${fd(x.fecha)} · ${x.descripcion||'—'} · ${x.tipo} · ${$$(x.monto)}`,datos:[x.fecha,x.descripcion||'',x.tipo,x.monto]}))},deuda(false),deuda(true)]}
+async function abrirDescarga(f){try{formato=f;const [m,d]=await Promise.all([api('/api/movimientos?mes=todos'),api('/api/deudas')]);secciones=armar(m,d);
+ $('#dlt').textContent='DESCARGAR '+f.toUpperCase();
+ $('#lista').innerHTML=secciones.map((s,i)=>`<label class="sec"><input type="checkbox" data-sec="${i}">${s.nombre} (${s.filas.length})</label>`+s.filas.map((r,j)=>`<label><input type="checkbox" data-s="${i}" data-f="${j}">${esc(r.texto)}</label>`).join('')).join('');
+ $('#mdl').classList.add('on')}catch(x){$('#err').textContent=x.message}}
+$('#lista').onchange=e=>{const i=e.target.dataset.sec;if(i!==undefined)document.querySelectorAll(`[data-s="${i}"]`).forEach(c=>c.checked=e.target.checked)};
+function descargar(todo){const sel=secciones.map((s,i)=>({...s,filas:todo?s.filas:s.filas.filter((r,j)=>$(`[data-s="${i}"][data-f="${j}"]`).checked)})).filter(s=>s.filas.length);
+ if(!sel.length)return alert(todo?'No hay datos para descargar':'Selecciona al menos una fila');
+ const nombre='presupuesto-'+hoy;
+ if(formato==='excel'){if(!window.XLSX)return alert('No cargó la librería de Excel, revisa tu internet');
+  const wb=XLSX.utils.book_new();sel.forEach(s=>{const h=XLSX.utils.aoa_to_sheet([s.cols,...s.filas.map(r=>r.datos)]);h['!cols']=s.cols.map(()=>({wch:18}));
+   Object.keys(h).forEach(k=>{if(h[k].t==='n')h[k].z='#,##0'});XLSX.utils.book_append_sheet(wb,h,s.nombre)});XLSX.writeFile(wb,nombre+'.xlsx')}
+ else{if(!window.jspdf)return alert('No cargó la librería de PDF, revisa tu internet');
+  const doc=new jspdf.jsPDF({orientation:'landscape'});let y=15;
+  sel.forEach(s=>{if(y>180){doc.addPage();y=15}doc.setFontSize(13);doc.text(s.nombre,14,y);
+   doc.autoTable({startY:y+4,head:[s.cols],body:s.filas.map(r=>r.datos.map(v=>typeof v==='number'?$$(v):v)),styles:{fontSize:9},headStyles:{fillColor:[15,23,42]}});y=doc.lastAutoTable.finalY+12});
+  doc.save(nombre+'.pdf')}
+ $('#mdl').classList.remove('on')}
+document.querySelectorAll('[data-dl]').forEach(b=>b.onclick=()=>abrirDescarga(b.dataset.dl));
+$('#dsel').onclick=()=>descargar(false);$('#dall').onclick=()=>descargar(true);
 cargar();
 </script></body></html>

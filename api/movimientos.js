@@ -4,8 +4,9 @@ const TIPOS = ['Ingreso', 'Necesidad', 'Gusto', 'Ahorro'];
 module.exports = run(async (req, res, db) => {
   const col = db.collection('movimientos');
   if (req.method === 'GET') {
+    // ?mes=todos -> sin filtro de fecha (para descargar)
     const { ini, fin } = rango(req.query.mes);
-    return res.json(await col.find({ fecha: { $gte: ini, $lt: fin } }).sort({ fecha: -1, _id: -1 }).toArray());
+    return res.json(await col.find(req.query.mes === 'todos' ? {} : { fecha: { $gte: ini, $lt: fin } }).sort({ fecha: -1, _id: -1 }).toArray());
   }
   if (req.method === 'POST') {
     const { fecha, descripcion, tipo, monto } = req.body || {};
