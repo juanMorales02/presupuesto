@@ -39,7 +39,7 @@ td{padding:14px 24px;border-top:1px solid var(--bd)}.r{text-align:right}.empty{p
 .hist td{background:#f8fafc;color:var(--t);font-size:13px;padding:8px 24px 8px 48px}.link{cursor:pointer;font-weight:700}
 #err{max-width:1100px;margin:12px auto 0;padding:0 16px;color:var(--r)}
 .mb{position:fixed;inset:0;background:rgba(15,23,42,.6);display:none;place-items:center;z-index:9}.mb.on{display:grid}
-.mb .win{max-height:92vh;overflow:auto;background:#fff;border-radius:16px;width:min(440px,94vw);overflow:hidden}.mb form{grid-template-columns:1fr}.row{display:flex;gap:8px}.row .btn{flex:1}.btn.g{background:#e2e8f0;color:var(--n)}
+.mb .win{max-height:92vh;overflow:auto;background:#fff;border-radius:16px;width:min(440px,94vw)}.mb form{grid-template-columns:1fr}.row{display:flex;gap:8px}.row .btn{flex:1}.btn.g{background:#e2e8f0;color:var(--n)}
 .ts{overflow-x:auto;-webkit-overflow-scrolling:touch}.ts table{min-width:640px}#v-deudas table,#v-bancos table{min-width:1150px}
 #v-deudas th,#v-deudas td,#v-bancos th,#v-bancos td{padding-left:10px;padding-right:10px}
 td input,td select{padding:7px 8px;min-width:100px}#v-deudas td [name],#v-bancos td [name]{max-width:140px}td input+input,td input+select{margin-top:6px}.ab{display:flex;gap:8px;align-items:center;margin:4px 0;max-width:380px}.ab input{margin:0}.acc{white-space:nowrap;position:sticky;right:0;background:#fff}.acc .btn.g{display:block;margin:6px 0 0 auto}
@@ -168,12 +168,16 @@ function pinta(){const {r,m,d}=D;const tB=d.filter(x=>x.categoria==='Banco').red
  $('#cd').textContent=dp.length+' compromiso(s) · Total: '+$$(total(dp));$('#rd').innerHTML='Resta: <b style="color:var(--r)">'+$$(falta(dp))+'</b>'}
 async function cargar(){try{$('#err').textContent='';const [r,m,d]=await Promise.all([api('/api/resumen?mes='+mes),api('/api/movimientos?mes='+mes),api('/api/deudas')]);D={r,m,d};pinta()}catch(x){$('#err').textContent=x.message}}
 // ---- Descargas ----
+// Filas a exportar; si hay varias se agrega el total en la última columna
+function cuerpo(s){const f=s.filas.map(r=>r.datos);if(f.length<2)return f;
+ const total=f.reduce((a,r)=>a+(s.nombre==='Movimientos'&&r[2]!=='Ingreso'?-1:1)*r[r.length-1],0);
+ return [...f,s.cols.map((c,i)=>i===0?'TOTAL':i===s.cols.length-1?total:'')]}
 let formato='pdf',secciones=[];
-function armar(movs,deudas){const abonado=x=>(x.abonos||[]).reduce((a,y)=>a+y.monto,0);
+function armar(movs,deudas){
  const deuda=banco=>({nombre:banco?'Bancos':'Deudas',
-  cols:[banco?'Banco':'Acreedor','Concepto',...(banco?[]:['Tipo']),'Cuenta','N° cuenta','Deuda','Abonado','Falta','Adquirida','Límite'],
+  cols:[banco?'Banco':'Acreedor','Concepto',...(banco?[]:['Tipo']),'Cuenta','N° cuenta','Deuda'],
   filas:deudas.filter(x=>(x.categoria==='Banco')===banco).map(x=>({texto:`${x.acreedor} · ${x.concepto||'—'} · ${$$(x.monto)}`,
-   datos:[x.acreedor,x.concepto||'',...(banco?[]:[x.tipo]),x.tipoCuenta||'',x.numeroCuenta||'',x.monto,abonado(x),x.monto-abonado(x),x.fecha,x.fechaLimite||'']}))});
+   datos:[x.acreedor,x.concepto||'',...(banco?[]:[x.tipo]),x.tipoCuenta||'',x.numeroCuenta||'',x.monto]}))});
  return [{nombre:'Movimientos',cols:['Fecha','Descripción','Tipo','Monto'],filas:movs.map(x=>({texto:`${fd(x.fecha)} · ${x.descripcion||'—'} · ${x.tipo} · ${$$(x.monto)}`,datos:[x.fecha,x.descripcion||'',x.tipo,x.monto]}))},deuda(false),deuda(true)]}
 async function abrirDescarga(f){try{formato=f;const [m,d]=await Promise.all([api('/api/movimientos?mes=todos'),api('/api/deudas')]);secciones=armar(m,d);
  $('#dlt').textContent='DESCARGAR '+f.toUpperCase();
@@ -184,12 +188,12 @@ function descargar(todo){const sel=secciones.map((s,i)=>({...s,filas:todo?s.fila
  if(!sel.length)return alert(todo?'No hay datos para descargar':'Selecciona al menos una fila');
  const nombre='presupuesto-'+hoy;
  if(formato==='excel'){if(!window.XLSX)return alert('No cargó la librería de Excel, revisa tu internet');
-  const wb=XLSX.utils.book_new();sel.forEach(s=>{const h=XLSX.utils.aoa_to_sheet([s.cols,...s.filas.map(r=>r.datos)]);h['!cols']=s.cols.map(()=>({wch:18}));
+  const wb=XLSX.utils.book_new();sel.forEach(s=>{const h=XLSX.utils.aoa_to_sheet([s.cols,...cuerpo(s)]);h['!cols']=s.cols.map(()=>({wch:18}));
    Object.keys(h).forEach(k=>{if(h[k].t==='n')h[k].z='#,##0'});XLSX.utils.book_append_sheet(wb,h,s.nombre)});XLSX.writeFile(wb,nombre+'.xlsx')}
  else{if(!window.jspdf)return alert('No cargó la librería de PDF, revisa tu internet');
   const doc=new jspdf.jsPDF({orientation:'landscape'});let y=15;
   sel.forEach(s=>{if(y>180){doc.addPage();y=15}doc.setFontSize(13);doc.text(s.nombre,14,y);
-   doc.autoTable({startY:y+4,head:[s.cols],body:s.filas.map(r=>r.datos.map(v=>typeof v==='number'?$$(v):v)),styles:{fontSize:9},headStyles:{fillColor:[15,23,42]}});y=doc.lastAutoTable.finalY+12});
+   doc.autoTable({startY:y+4,head:[s.cols],body:cuerpo(s).map(r=>r.map(v=>typeof v==='number'?$$(v):v)),didParseCell:c=>{if(s.filas.length>1&&c.section==='body'&&c.row.index===s.filas.length)c.cell.styles.fontStyle='bold'},styles:{fontSize:9},headStyles:{fillColor:[15,23,42]}});y=doc.lastAutoTable.finalY+12});
   doc.save(nombre+'.pdf')}
  $('#mdl').classList.remove('on')}
 document.querySelectorAll('[data-dl]').forEach(b=>b.onclick=()=>abrirDescarga(b.dataset.dl));
